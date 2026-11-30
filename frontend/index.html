@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CommandFlow</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='9' fill='%23ffb84a'/></svg>">
+<style>
+:root{
+  --bg:#12142a; --panel:#1a1d3a; --panel2:#222648; --line:#2f3463;
+  --text:#e8e9f5; --muted:#8d91b8;
+  --amber:#ffb84a; --red:#ff5a5f; --cyan:#5ce1e6; --green:#6be39a; --pink:#ff7a90;
+  --mono: ui-monospace, "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  --sans: "Avenir Next", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+}
+@media (prefers-color-scheme: light){
+  :root{ --bg:#eef0fb; --panel:#ffffff; --panel2:#f3f4fd; --line:#cfd3ee; --text:#1b1e3c; --muted:#5d628c;
+         --amber:#d98a00; --red:#d63a40; --cyan:#007f8c; --green:#14884a; --pink:#c73a55; }
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:15px;line-height:1.5}
+:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:18px 32px;padding:18px 28px;border-bottom:1px solid var(--line)}
+h1{margin:0;font-size:22px;font-weight:700;letter-spacing:.2px}
+h1 small{font-weight:400;color:var(--muted);font-size:13px;margin-left:10px}
+h2{margin:0 0 12px;font-size:15px;font-weight:650}
+.pipe{display:flex;flex-wrap:wrap;gap:4px;margin-left:auto}
+.stage{display:flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid var(--line);border-radius:99px;font-size:12.5px;color:var(--muted);transition:all .25s}
+.stage i{width:8px;height:8px;border-radius:50%;background:var(--line)}
+.stage.ok{color:var(--text);border-color:var(--green)} .stage.ok i{background:var(--green)}
+.stage.error{color:var(--text);border-color:var(--red)} .stage.error i{background:var(--red)}
+main{display:grid;grid-template-columns:minmax(280px,360px) 1fr;gap:24px;padding:24px 28px;max-width:1400px;margin:0 auto}
+@media (max-width:860px){main{grid-template-columns:1fr;padding:16px}}
+section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px}
+/* dispositivos */
+.devs{display:grid;gap:12px}
+.dev{display:grid;grid-template-columns:56px 1fr;gap:14px;align-items:center;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+.dev.changed{animation:flash 1s ease-out}
+@keyframes flash{0%{border-color:var(--cyan);box-shadow:0 0 0 4px rgba(92,225,230,.25)}100%{border-color:var(--line);box-shadow:none}}
+.dev b{display:block;font-family:var(--mono);font-size:14px}
+.dev span{color:var(--muted);font-size:13px}
+.dev .st{font-weight:650;font-size:13.5px}
+.dev.on .st{color:var(--amber)} .dev.alarm.on .st{color:var(--red)} .dev.off .st{color:var(--muted)}
+.icon{width:56px;height:56px}
+.lens{fill:var(--line);transition:fill .3s}
+.on .lens{fill:var(--amber);filter:drop-shadow(0 0 8px var(--amber))}
+.fan{transform-origin:28px 28px}
+.on .fan{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.bell{fill:var(--line);transform-origin:28px 12px;transition:fill .3s}
+.alarm.on .bell{fill:var(--red);animation:ring .6s ease-in-out infinite alternate}
+@keyframes ring{from{transform:rotate(-9deg)}to{transform:rotate(9deg)}}
+@media (prefers-reduced-motion:reduce){.on .fan,.alarm.on .bell,.dev.changed{animation:none}}
+/* consola */
+.right{display:grid;gap:24px;align-content:start}
+textarea{width:100%;min-height:130px;resize:vertical;background:#0c0e20;color:#d6f5e4;border:1px solid var(--line);border-radius:8px;padding:12px 14px;font:14px/1.6 var(--mono)}
+@media (prefers-color-scheme: light){textarea{background:#101326;color:#d6f5e4}}
+.bar{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px;align-items:center}
+button{font:inherit;font-size:14px;border-radius:7px;padding:8px 16px;border:1px solid var(--line);background:var(--panel2);color:var(--text);cursor:pointer}
+button:hover{border-color:var(--cyan)}
+button.primary{background:var(--cyan);border-color:var(--cyan);color:#06222a;font-weight:650}
+.hint{color:var(--muted);font-size:12.5px;margin-left:auto}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.chip{font:12.5px var(--mono);padding:3px 9px;border-radius:99px;background:transparent;color:var(--muted)}
+/* resultados */
+.tabs{display:flex;flex-wrap:wrap;gap:2px;border-bottom:1px solid var(--line);margin-bottom:14px}
+.tab{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--muted);padding:7px 12px}
+.tab[aria-selected=true]{color:var(--text);border-bottom-color:var(--cyan)}
+.msg{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;padding:10px 12px;border-radius:7px;background:var(--panel2);margin-bottom:8px;border-left:3px solid var(--green)}
+.msg.err{border-left-color:var(--red)} .msg.skip{border-left-color:var(--muted);color:var(--muted)}
+.msg .tag{font-size:12.5px;color:var(--muted);font-family:var(--mono)}
+.msg .badge{font-weight:650;color:var(--red)}
+.msg.ok .badge{color:var(--green)}
+pre,.mono{font-family:var(--mono);font-size:13px}
+pre{margin:0;padding:12px;background:#0c0e20;color:#cfd3f5;border-radius:8px;overflow:auto;max-height:340px}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--line)} th{color:var(--muted);font-weight:500}
+td.m{font-family:var(--mono)}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:14px} @media(max-width:700px){.cols{grid-template-columns:1fr}}
+.cols h3{margin:0 0 6px;font-size:13px;color:var(--muted);font-weight:500}
+.empty{color:var(--muted);padding:6px 2px}
+.tr{display:grid;grid-template-columns:70px 1fr;gap:2px 10px;font-size:13px;padding:3px 0}
+.tr .bad{color:var(--red)}
+.scroll{overflow:auto}
+</style>
+</head>
+<body>
+<header>
+  <h1>CommandFlow<small>centro de control por instrucciones</small></h1>
+  <div class="pipe" id="pipe" aria-label="Fases del procesamiento"></div>
+</header>
+
+<main>
+  <section aria-labelledby="hdev">
+    <h2 id="hdev">Dispositivos</h2>
+    <div class="devs" id="devs"></div>
+  </section>
+
+  <div class="right">
+    <section aria-labelledby="hcon">
+      <h2 id="hcon">Consola de instrucciones</h2>
+      <textarea id="src" spellcheck="false" aria-label="Instrucciones" placeholder="Escribe una instrucción por línea, por ejemplo: ENCENDER led1"></textarea>
+      <div class="bar">
+        <button class="primary" id="run">Ejecutar</button>
+        <button id="dry">Solo analizar</button>
+        <button id="reset">Restablecer dispositivos</button>
+        <span class="hint">Ctrl + Enter ejecuta</span>
+      </div>
+      <div class="chips" id="chips"></div>
+    </section>
+
+    <section aria-labelledby="hres">
+      <h2 id="hres">Resultado</h2>
+      <div class="tabs" role="tablist" id="tabs"></div>
+      <div id="panel" role="tabpanel"></div>
+    </section>
+  </div>
+</main>
+
+<script>
+const API = "/api";
+const STAGES = ["léxico","sintáctico","semántico","IR","optimización","ejecución"];
+const TABS = [["res","Resultado"],["tok","Tokens"],["ast","AST"],["sem","Semántico"],["ir","IR y optimización"],["his","Historial"]];
+const EXAMPLES = [
+  "ENCENDER led1","APAGAR led1","ACTIVAR alarma1","DESACTIVAR alarma1","CONSULTAR led2","LISTAR DISPOSITIVOS",
+  'NOTIFICAR "Prueba"',
+  'ENVIAR CORREO A "usuario@ejemplo.com" MENSAJE "Hola, esta es una prueba"',
+  "SI led1 == ENCENDIDO ENTONCES APAGAR led1",
+  "ENCENDER led1\nENCENDER led1\nAPAGAR led1",
+  "ENCENDER alarma1","ENCENDER dispositivo99","ENCENDER","ENCENDER led1@"
+];
+let last = null, tab = "res", prev = {};
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+/* ---------- dispositivos ---------- */
+function icon(d){
+  if(d.tipo==="LED") return `<svg class="icon" viewBox="0 0 56 56"><rect x="16" y="44" width="24" height="5" rx="2" fill="var(--line)"/><circle class="lens" cx="28" cy="26" r="15"/></svg>`;
+  if(d.tipo==="VENTILADOR") return `<svg class="icon" viewBox="0 0 56 56"><g class="fan" fill="var(--muted)"><ellipse cx="28" cy="14" rx="6" ry="11"/><ellipse cx="28" cy="42" rx="6" ry="11"/><ellipse cx="14" cy="28" rx="11" ry="6"/><ellipse cx="42" cy="28" rx="11" ry="6"/></g><circle cx="28" cy="28" r="4" fill="var(--panel)"/></svg>`;
+  return `<svg class="icon" viewBox="0 0 56 56"><path class="bell" d="M28 8c-9 0-14 7-14 16v8l-5 7h38l-5-7v-8c0-9-5-16-14-16z"/><circle cx="28" cy="48" r="4" fill="var(--muted)"/></svg>`;
+}
+function renderDevices(list){
+  $("devs").innerHTML = list.map(d=>{
+    const on = d.estado==="ENCENDIDO"||d.estado==="ACTIVADA";
+    const changed = prev[d.id] && prev[d.id]!==d.estado ? " changed" : "";
+    return `<div class="dev ${d.tipo==="ALARMA"?"alarm ":""}${on?"on":"off"}${changed}">${icon(d)}
+      <div><b>${esc(d.id)}</b><span>${esc(d.tipo.toLowerCase())}</span><div class="st">${esc(d.estado.toLowerCase())}</div></div></div>`;
+  }).join("");
+  prev = Object.fromEntries(list.map(d=>[d.id,d.estado]));
+}
+async function loadDevices(){ renderDevices(await (await fetch(API+"/devices")).json()); }
+
+/* ---------- pipeline ---------- */
+function renderPipe(stages){
+  $("pipe").innerHTML = STAGES.map(s=>`<span class="stage ${stages?stages[s]:""}"><i></i>${s}</span>`).join("");
+}
+
+/* ---------- pestañas ---------- */
+function renderTabs(){
+  $("tabs").innerHTML = TABS.map(([k,l])=>`<button class="tab" role="tab" aria-selected="${k===tab}" data-k="${k}">${l}</button>`).join("");
+  $("tabs").querySelectorAll(".tab").forEach(b=>b.onclick=()=>{tab=b.dataset.k;renderTabs();renderPanel();});
+}
+async function renderPanel(){
+  const o = last, p = $("panel");
+  if(tab==="his"){ return renderHistory(); }
+  if(!o){ p.innerHTML = `<div class="empty">Escribe una instrucción y pulsa Ejecutar. Aquí verás cada fase del análisis.</div>`; return; }
+  if(tab==="res"){
+    const errs = o.errors.map(e=>`<div class="msg err"><span class="badge">Error ${esc(e.phase)}</span>
+      <span class="tag">${e.line?`línea ${e.line}${e.col?`, col ${e.col}`:""}`:""}</span><span></span><div>${esc(e.message)}</div></div>`).join("");
+    const rs = o.results.map(r=>{
+      const cls = r.estado==="ERROR"?"err":r.estado==="OMITIDA"?"skip":"ok";
+      const lbl = r.estado==="ERROR"?"Error de ejecución":r.estado==="OMITIDA"?"Omitida":"Ejecutada";
+      return `<div class="msg ${cls}"><span class="badge">${lbl}</span><span class="tag">línea ${r.line}</span><span></span><div>${esc(r.mensaje)}</div></div>`;
+    }).join("");
+    const dry = o.ok && !o.results.length ? `<div class="msg ok"><span class="badge">Análisis correcto</span><span class="tag"></span><span></span><div>El programa es válido y no se ejecutó nada. Revisa las demás pestañas para ver tokens, AST, IR y optimizaciones.</div></div>` : "";
+    p.innerHTML = errs + rs + dry || `<div class="empty">Sin resultados.</div>`;
+  } else if(tab==="tok"){
+    p.innerHTML = o.tokens.length ? `<div class="scroll"><table><tr><th>Token</th><th>Lexema</th><th>Posición</th></tr>${
+      o.tokens.map(t=>`<tr><td class="m">${esc(t.type)}</td><td class="m">${esc(t.value)}</td><td>${t.line}:${t.col}</td></tr>`).join("")}</table></div>` : `<div class="empty">Sin tokens.</div>`;
+  } else if(tab==="ast"){
+    p.innerHTML = o.ast_text ? `<pre>${esc(o.ast_text)}</pre>` : `<div class="empty">El AST se construye cuando el análisis sintáctico es correcto.</div>`;
+  } else if(tab==="sem"){
+    const sym = o.symbols.length ? `<h3 class="empty">Tabla de símbolos</h3><div class="scroll"><table><tr><th>Identificador</th><th>Tipo</th><th>Estado</th><th>Operaciones permitidas</th></tr>${
+      o.symbols.map(s=>`<tr><td class="m">${esc(s.id)}</td><td>${esc(s.tipo)}</td><td>${esc(s.estado)}</td><td>${esc(s.operaciones.join(", "))}</td></tr>`).join("")}</table></div>` : "";
+    const tr = o.semantic_trace.length ? `<h3 class="empty">Acciones semánticas</h3>${
+      o.semantic_trace.map(t=>`<div class="tr"><span class="${t.ok?"":"bad"}">línea ${t.line}</span><span class="mono ${t.ok?"":"bad"}">${esc(t.action)}</span></div>`).join("")}` : "";
+    const rep = o.semantic.length ? `<h3 class="empty">Representación interna</h3><pre>${esc(JSON.stringify(o.semantic,null,2))}</pre>` : "";
+    p.innerHTML = (sym+tr+rep) || `<div class="empty">El análisis semántico se ejecuta cuando el sintáctico es correcto.</div>`;
+  } else if(tab==="ir"){
+    if(!o.ir.length){ p.innerHTML = `<div class="empty">El código intermedio se genera cuando el análisis semántico es correcto.</div>`; return; }
+    const lines = a => `<pre>${esc(a.map(i=>i.op==="LABEL"?i.text:"  "+i.text).join("\n"))}</pre>`;
+    const opts = o.optimizations.length ? `<h3 class="empty">Optimizaciones aplicadas</h3>${o.optimizations.map(x=>
+      `<div class="msg skip"><span class="badge">${esc(x.rule)}</span><span class="tag">línea ${x.line}</span><span></span><div><span class="mono">${esc(x.instr)}</span>: ${esc(x.reason)}</div></div>`).join("")}`
+      : `<div class="empty">No se encontraron instrucciones que optimizar.</div>`;
+    p.innerHTML = `<div class="cols"><div><h3>IR original (${o.ir.length})</h3>${lines(o.ir)}</div><div><h3>IR optimizado (${o.ir_optimized.length})</h3>${lines(o.ir_optimized)}</div></div><div style="margin-top:14px">${opts}</div>`
+      + (o.vm_trace.length ? `<h3 class="empty" style="margin-top:14px">Traza de la máquina virtual</h3><pre>${esc(o.vm_trace.join("\n"))}</pre>` : "");
+  }
+}
+async function renderHistory(){
+  const [h,n] = await Promise.all([fetch(API+"/history?limit=20").then(r=>r.json()), fetch(API+"/notifications?limit=10").then(r=>r.json())]);
+  const hh = h.length ? h.map(x=>`<div class="msg ${x.ok?"ok":"err"}"><span class="badge">${x.ok?"Correcta":"Con error"}</span><span class="tag">${esc(x.ts.replace("T"," "))}</span><span></span><div class="mono" style="white-space:pre-wrap">${esc(x.source)}</div></div>`).join("") : `<div class="empty">Todavía no hay instrucciones ejecutadas.</div>`;
+  const nn = n.length ? n.map(x=>`<div class="tr"><span>${esc(x.ts.slice(11))}</span><span>${esc(x.message)}</span></div>`).join("") : `<div class="empty">Sin notificaciones.</div>`;
+  $("panel").innerHTML = `<h3 class="empty">Historial</h3>${hh}<h3 class="empty" style="margin-top:14px">Notificaciones registradas</h3>${nn}`;
+}
+
+/* ---------- acciones ---------- */
+async function run(dry){
+  const source = $("src").value;
+  const res = await fetch(API+"/execute",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({source,dry_run:dry})});
+  last = await res.json();
+  renderPipe(last.stages); renderDevices(last.devices);
+  if(tab!=="his" && tab!=="res" && !last.ok) tab="res";
+  if(tab==="his") tab="res";
+  renderTabs(); renderPanel();
+}
+$("run").onclick = ()=>run(false);
+$("dry").onclick = ()=>run(true);
+$("reset").onclick = async()=>{ await fetch(API+"/reset",{method:"POST"}); prev={}; last=null; renderPipe(); await loadDevices(); renderPanel(); };
+$("src").addEventListener("keydown",e=>{ if(e.ctrlKey && e.key==="Enter") run(false); });
+$("chips").innerHTML = EXAMPLES.map((e,i)=>`<button class="chip" data-i="${i}" title="Cargar en la consola">${esc(e.split("\n")[0])}${e.includes("\n")?" …":""}</button>`).join("");
+$("chips").querySelectorAll(".chip").forEach(b=>b.onclick=()=>{ $("src").value = EXAMPLES[b.dataset.i]; $("src").focus(); });
+
+renderPipe(); renderTabs(); renderPanel();
+loadDevices().catch(()=>{ $("devs").innerHTML = `<div class="empty">No se pudo conectar con el backend en ${API}.</div>`; });
+</script>
+</body>
+</html>
