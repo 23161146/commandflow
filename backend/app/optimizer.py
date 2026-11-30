@@ -16,6 +16,9 @@ Regla 2 - Eliminación de asignaciones sobrescritas:
     El estado transitorio V1 nunca se lee, por lo que quitarlo conserva el
     comportamiento observable.
 
+SET_VALUE (lectura de un sensor) no se optimiza: solo invalida lo que se sabe de ese
+dispositivo, por conservadurismo.
+
 Nunca se elimina ni reordena SEND_EMAIL, NOTIFY, LIST_DEVICES, PRINT_STATE ni GET_STATE.
 """
 from .ir import IRInstr
@@ -46,6 +49,8 @@ def optimize(code):
                               "reason": f"el valor de '{dev}' se sobrescribe con {val} (línea {ins.line}) sin ser leído entre ambas."}
             pending[dev] = (i, val)
             known[dev] = val
+        elif op == "SET_VALUE":
+            known.pop(ins.args[0], None); pending.pop(ins.args[0], None)
         elif op in ("GET_STATE", "PRINT_STATE"):
             pending.pop(ins.args[1], None)      # ambos llevan (t, dispositivo)
         elif op in GLOBAL_OBSERVERS:

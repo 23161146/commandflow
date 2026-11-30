@@ -8,13 +8,23 @@ def _leaf(text):
 
 
 @dataclass
-class ControlCmd:          # ENCENDER | APAGAR | ACTIVAR | DESACTIVAR | CONSULTAR  <id>
+class ControlCmd:          # ENCENDER | APAGAR | ABRIR | CERRAR | ACTIVAR | DESACTIVAR | CONSULTAR  <id>
     op: str
     device: str
     line: int = 0
 
     def tree(self):
         return (self.op, [_leaf(self.device)])
+
+
+@dataclass
+class SetValueCmd:         # AJUSTAR <id> A <número>   (fija la lectura de un sensor simulado)
+    device: str
+    value: str
+    line: int = 0
+
+    def tree(self):
+        return ("AJUSTAR", [_leaf(self.device), _leaf(self.value)])
 
 
 @dataclass
@@ -46,14 +56,15 @@ class EmailCmd:            # ENVIAR CORREO A "x" MENSAJE "y"
 
 
 @dataclass
-class Condition:           # <id> (==|!=) <ESTADO>
+class Condition:           # <id> (==|!=|>|<|>=|<=) (<ESTADO> | <número>)
     device: str
     operator: str
-    state: str
+    value: str
+    vtype: str = "ESTADO"      # "ESTADO" o "NUMBER": tipo del operando derecho
     line: int = 0
 
     def tree(self):
-        return (self.operator, [_leaf(self.device), _leaf(self.state)])
+        return (self.operator, [_leaf(self.device), _leaf(self.value)])
 
 
 @dataclass

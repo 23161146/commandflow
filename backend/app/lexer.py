@@ -1,7 +1,7 @@
 """Análisis léxico (autómata finito implementado a mano).
 
 Reconoce: palabras reservadas, estados, identificadores, cadenas ("..." o '...'),
-operadores (==, !=), números y saltos de línea. Los comentarios empiezan con '#'.
+operadores (==, !=, >, <, >=, <=), números (enteros y decimales) y saltos de línea. Los comentarios empiezan con '#'.
 Cualquier otro carácter produce un error léxico; el análisis continúa para
 reportar todos los errores de una sola pasada.
 """
@@ -9,11 +9,11 @@ from dataclasses import dataclass
 from .errors import CompileError
 
 KEYWORDS = {
-    "ENCENDER", "APAGAR", "ACTIVAR", "DESACTIVAR", "CONSULTAR", "LISTAR",
+    "ENCENDER", "APAGAR", "ABRIR", "CERRAR", "ACTIVAR", "DESACTIVAR", "AJUSTAR", "CONSULTAR", "LISTAR",
     "DISPOSITIVOS", "NOTIFICAR", "ENVIAR", "CORREO", "A", "MENSAJE",
     "SI", "ENTONCES",
 }
-STATES = {"ENCENDIDO", "APAGADO", "ACTIVADA", "DESACTIVADA"}
+STATES = {"ENCENDIDO", "APAGADO", "ABIERTA", "CERRADA", "ACTIVADA", "DESACTIVADA"}
 
 
 @dataclass
@@ -62,10 +62,14 @@ def tokenize(source: str):
                 else:
                     tokens.append(Token("IDENT", word, ln, col))
                 emitted, i = True, j
-            elif c.isdigit():                             # estado: NUMERO
-                j = i
+            elif c.isdigit() or (c == "-" and i + 1 < n and text[i + 1].isdigit()):   # estado: NUMERO
+                j = i + 1 if c == "-" else i
                 while j < n and text[j].isdigit():
                     j += 1
+                if j + 1 < n and text[j] == "." and text[j + 1].isdigit():             # parte decimal
+                    j += 1
+                    while j < n and text[j].isdigit():
+                        j += 1
                 if j < n and _is_ident_start(text[j]):    # "9abc": no es ni número ni ident
                     errors.append(CompileError("léxico", f"Identificador mal formado '{text[i:j+1]}…': no puede iniciar con dígito.", ln, col))
                     while j < n and _is_ident_part(text[j]):
@@ -86,6 +90,14 @@ def tokenize(source: str):
                 tokens.append(Token("EQ", "==", ln, col)); emitted, i = True, i + 2
             elif c == "!" and text[i:i + 2] == "!=":
                 tokens.append(Token("NEQ", "!=", ln, col)); emitted, i = True, i + 2
+            elif c == ">" and text[i:i + 2] == ">=":
+                tokens.append(Token("GTE", ">=", ln, col)); emitted, i = True, i + 2
+            elif c == "<" and text[i:i + 2] == "<=":
+                tokens.append(Token("LTE", "<=", ln, col)); emitted, i = True, i + 2
+            elif c == ">":
+                tokens.append(Token("GT", ">", ln, col)); emitted, i = True, i + 1
+            elif c == "<":
+                tokens.append(Token("LT", "<", ln, col)); emitted, i = True, i + 1
             else:
                 errors.append(CompileError("léxico", f"Carácter '{c}' no reconocido.", ln, col))
                 emitted, i = True, i + 1

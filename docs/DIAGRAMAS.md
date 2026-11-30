@@ -12,7 +12,7 @@ Cada diagrama tiene dos versiones:
 ```
 +-------------------+
 | Usuario escribe   |
-| ENCENDER led1     |
+| ENCENDER luz_sala |
 +---------+---------+
           |
           v
@@ -177,27 +177,27 @@ stateDiagram-v2
 
 ---
 
-## 4. Árbol sintáctico (AST) de `SI led1 == ENCENDIDO ENTONCES APAGAR led1`
+## 4. Árbol sintáctico (AST) de `SI temperatura > 30 ENTONCES ENCENDER ventilador1`
 
 ```
                  SI
                 /  \
         CONDICION   ACCION
             |          |
-           ==        APAGAR
-          /  \         |
-       led1  ENCENDIDO led1
+            >        ENCENDER
+           / \          |
+ temperatura  30    ventilador1
 ```
 
 ```mermaid
 flowchart TD
     SI --> C["CONDICIÓN"]
     SI --> A["ACCIÓN"]
-    C --> EQ["=="]
-    EQ --> d1["led1"]
-    EQ --> st["ENCENDIDO"]
-    A --> AP["APAGAR"]
-    AP --> d2["led1"]
+    C --> GT[">"]
+    GT --> d1["temperatura"]
+    GT --> v["30"]
+    A --> EN["ENCENDER"]
+    EN --> d2["ventilador1"]
 ```
 
 ---
