@@ -49,9 +49,9 @@ push() { if has_origin; then run git push -u origin "$1"; fi; }
 # --- main: estructura inicial ---
 run git checkout -B main
 run git add README.md .gitignore scripts
-run git commit -m "chore: estructura inicial del repositorio y README"
+git rev-parse HEAD >/dev/null 2>&1 || run git commit -m "chore: estructura inicial del repositorio y README"
 push main
-run git checkout -b develop
+run git checkout -B develop
 push develop
 
 integrar() {   # $1 = rama origen, $2 = rama destino, $3 = título, $4 = cuerpo
