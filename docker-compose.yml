@@ -1,0 +1,29 @@
+services:
+  backend:
+    build: ./backend
+    environment:
+      DB_PATH: /data/commandflow.db
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+    volumes:
+      - dbdata:/data
+    depends_on:
+      - mailpit
+    ports:
+      - "8000:8000"
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "8025:8025"   # interfaz web para ver los correos
+      - "1025:1025"   # servidor SMTP de pruebas
+
+volumes:
+  dbdata:
