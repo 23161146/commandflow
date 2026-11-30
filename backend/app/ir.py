@@ -3,7 +3,8 @@
 Conjunto de instrucciones IR:
   GET_STATE  t, dev            t <- estado de dev
   SET_STATE  dev, ON|OFF       asigna estado (idempotente)
-  COMPARE    t, a, op, b       t <- (a op b)       op en {==, !=}
+  SET_VALUE  dev, n            fija la lectura numérica de un sensor simulado
+  COMPARE    t, a, op, b       t <- (a op b)       op en {==, !=, >, <, >=, <=}
   JUMP_IF_FALSE t, L           salta a L si t es falso
   LABEL      L                 etiqueta (pseudo-instrucción)
   NOTIFY     "msg"             registra una notificación
@@ -63,6 +64,8 @@ class Generator:
         ln, tipo = s["line"], s["tipo"]
         if tipo == "CONTROL_DISPOSITIVO":
             self.emit("SET_STATE", [s["dispositivo"], OP_TO_VALUE[s["operacion"]]], ln)
+        elif tipo == "AJUSTE_VALOR":
+            self.emit("SET_VALUE", [s["dispositivo"], s["valor"]], ln)
         elif tipo == "CONSULTA_ESTADO":
             t = self.temp()
             self.emit("GET_STATE", [t, s["dispositivo"]], ln)

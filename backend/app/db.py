@@ -3,7 +3,7 @@ import json
 import sqlite3
 import threading
 from datetime import datetime
-from .catalog import DEFAULT_DEVICES
+from .catalog import DEFAULT_DEVICES, TYPE_CATALOG
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS devices (
@@ -37,7 +37,9 @@ class Store:
         self._lock = threading.RLock()
         with self._lock:
             self._conn.executescript(SCHEMA)
-            if self._conn.execute("SELECT COUNT(*) FROM devices").fetchone()[0] == 0:
+            tipos = {r[0] for r in self._conn.execute("SELECT DISTINCT tipo FROM devices")}
+            if not tipos or not tipos <= set(TYPE_CATALOG):     # vacía o creada con un catálogo anterior (p. ej. LED)
+                self._conn.execute("DELETE FROM devices")
                 self._seed()
 
     def _seed(self):

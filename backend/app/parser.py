@@ -4,19 +4,23 @@ Gramática (EBNF):
 
   programa     = { SALTO } , instruccion , { SALTO , { SALTO } , instruccion } ;
   instruccion  = accion | condicional ;
-  accion       = control | listar | notificar | correo ;
-  control      = ( "ENCENDER" | "APAGAR" | "ACTIVAR" | "DESACTIVAR" | "CONSULTAR" ) , IDENT ;
+  accion       = control | ajustar | listar | notificar | correo ;
+  control      = ( "ENCENDER" | "APAGAR" | "ABRIR" | "CERRAR" | "ACTIVAR" | "DESACTIVAR" | "CONSULTAR" ) , IDENT ;
+  ajustar      = "AJUSTAR" , IDENT , "A" , NUMBER ;
   listar       = "LISTAR" , "DISPOSITIVOS" ;
   notificar    = "NOTIFICAR" , STRING ;
   correo       = "ENVIAR" , "CORREO" , "A" , STRING , "MENSAJE" , STRING ;
-  condicional  = "SI" , IDENT , ( "==" | "!=" ) , ESTADO , "ENTONCES" , accion ;
+  condicional  = "SI" , IDENT , operador , ( ESTADO | NUMBER ) , "ENTONCES" , accion ;
+  operador     = "==" | "!=" | ">" | "<" | ">=" | "<=" ;
 """
 from .errors import CompileError
-from .ast_nodes import (Program, ControlCmd, ListCmd, NotifyCmd, EmailCmd,
+from .ast_nodes import (Program, ControlCmd, SetValueCmd, ListCmd, NotifyCmd, EmailCmd,
                         Condition, IfStmt)
 
-CONTROL_OPS = ("ENCENDER", "APAGAR", "ACTIVAR", "DESACTIVAR", "CONSULTAR")
-COMMANDS_TXT = "ENCENDER, APAGAR, ACTIVAR, DESACTIVAR, CONSULTAR, LISTAR, NOTIFICAR, ENVIAR o SI"
+CONTROL_OPS = ("ENCENDER", "APAGAR", "ABRIR", "CERRAR", "ACTIVAR", "DESACTIVAR", "CONSULTAR")
+COMPARE_TOKENS = ("EQ", "NEQ", "GT", "LT", "GTE", "LTE")
+COMMANDS_TXT = ("ENCENDER, APAGAR, ABRIR, CERRAR, ACTIVAR, DESACTIVAR, AJUSTAR, CONSULTAR, "
+                "LISTAR, NOTIFICAR, ENVIAR o SI")
 
 
 class _ParseError(Exception):
@@ -90,6 +94,12 @@ class Parser:
             self._advance()
             dev = self._expect("IDENT", "un identificador de dispositivo")
             return ControlCmd(t.type, dev.value, t.line)
+        if t.type == "AJUSTAR":
+            self._advance()
+            dev = self._expect("IDENT", "un identificador de dispositivo")
+            self._expect("A", "la palabra A")
+            val = self._expect("NUMBER", "un valor numérico")
+            return SetValueCmd(dev.value, val.value, t.line)
         if t.type == "LISTAR":
             self._advance()
             self._expect("DISPOSITIVOS", "la palabra DISPOSITIVOS")
@@ -111,13 +121,17 @@ class Parser:
     def condicional(self):
         t = self._advance()                                   # SI
         dev = self._expect("IDENT", "un identificador de dispositivo")
-        if self.cur.type not in ("EQ", "NEQ"):
-            raise _ParseError(f"Se esperaba un operador '==' o '!=', se encontró {_found(self.cur)}.", self.cur)
+        if self.cur.type not in COMPARE_TOKENS:
+            raise _ParseError(f"Se esperaba un operador (==, !=, >, <, >= o <=), se encontró {_found(self.cur)}.", self.cur)
         op = self._advance()
-        st = self._expect("ESTADO", "un estado (ENCENDIDO, APAGADO, ACTIVADA o DESACTIVADA)")
+        if self.cur.type not in ("ESTADO", "NUMBER"):
+            tail = "." if self.cur.type in ("NEWLINE", "EOF") else f", se encontró {_found(self.cur)}."
+            raise _ParseError("Se esperaba un estado (ENCENDIDO, APAGADO, ABIERTA, CERRADA, ACTIVADA o "
+                              f"DESACTIVADA) o un número{tail}", self.cur)
+        val = self._advance()
         self._expect("ENTONCES", "la palabra ENTONCES")
         act = self.accion()
-        return IfStmt(Condition(dev.value, op.value, st.value, t.line), act, t.line)
+        return IfStmt(Condition(dev.value, op.value, val.value, val.type, t.line), act, t.line)
 
 
 def parse(tokens):

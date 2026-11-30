@@ -3,7 +3,7 @@
 ## 1. Descripción del sistema
 
 CommandFlow es una aplicación web que interpreta un **lenguaje de instrucciones propio** para controlar dispositivos simulados
-(LED, ventilador, alarma) y servicios (notificaciones y correo). Cada instrucción pasa por: análisis léxico, sintáctico,
+de un **hogar inteligente** (luces, ventilador, puerta, alarma y un sensor de temperatura) y servicios (notificaciones y correo). Cada instrucción pasa por: análisis léxico, sintáctico,
 construcción del AST, análisis semántico con tabla de símbolos, generación de código intermedio (IR), optimización y
 ejecución en una máquina virtual propia. El estado de los dispositivos, el historial y las notificaciones se persisten.
 
@@ -43,13 +43,15 @@ a mano, sin generadores, para demostrar los autómatas.
 ```ebnf
 programa     = { SALTO } , instruccion , { SALTO , { SALTO } , instruccion } ;
 instruccion  = accion | condicional ;
-accion       = control | listar | notificar | correo ;
-control      = ( "ENCENDER" | "APAGAR" | "ACTIVAR" | "DESACTIVAR" | "CONSULTAR" ) , IDENT ;
+accion       = control | ajustar | listar | notificar | correo ;
+control      = ( "ENCENDER" | "APAGAR" | "ABRIR" | "CERRAR" | "ACTIVAR" | "DESACTIVAR" | "CONSULTAR" ) , IDENT ;
+ajustar      = "AJUSTAR" , IDENT , "A" , NUMBER ;
 listar       = "LISTAR" , "DISPOSITIVOS" ;
 notificar    = "NOTIFICAR" , STRING ;
 correo       = "ENVIAR" , "CORREO" , "A" , STRING , "MENSAJE" , STRING ;
-condicional  = "SI" , IDENT , ( "==" | "!=" ) , ESTADO , "ENTONCES" , accion ;
-ESTADO       = "ENCENDIDO" | "APAGADO" | "ACTIVADA" | "DESACTIVADA" ;
+condicional  = "SI" , IDENT , operador , ( ESTADO | NUMBER ) , "ENTONCES" , accion ;
+operador     = "==" | "!=" | ">" | "<" | ">=" | "<=" ;
+ESTADO       = "ENCENDIDO" | "APAGADO" | "ABIERTA" | "CERRADA" | "ACTIVADA" | "DESACTIVADA" ;
 ```
 
 Es una gramática **LL(1)**: el primer token decide la producción. Se implementa con descenso recursivo (una función por regla).
@@ -63,36 +65,38 @@ todos los errores de un programa en una sola pasada.
 
 | Token | Lexema |
 |---|---|
-| `ENCENDER` `APAGAR` `ACTIVAR` `DESACTIVAR` `CONSULTAR` `LISTAR` `NOTIFICAR` `ENVIAR` | palabra reservada con ese nombre |
+| `ENCENDER` `APAGAR` `ABRIR` `CERRAR` `ACTIVAR` `DESACTIVAR` `AJUSTAR` `CONSULTAR` `LISTAR` `NOTIFICAR` `ENVIAR` | palabra reservada con ese nombre |
 | `DISPOSITIVOS` `CORREO` `A` `MENSAJE` `SI` `ENTONCES` | palabra reservada |
-| `ESTADO` | `ENCENDIDO`, `APAGADO`, `ACTIVADA`, `DESACTIVADA` |
+| `ESTADO` | `ENCENDIDO`, `APAGADO`, `ABIERTA`, `CERRADA`, `ACTIVADA`, `DESACTIVADA` |
 | `IDENT` | `[A-Za-z_][A-Za-z0-9_]*` que no sea palabra reservada |
 | `STRING` | texto entre `"..."` o `'...'` |
-| `NUMBER` | `[0-9]+` |
+| `NUMBER` | `-?[0-9]+(\.[0-9]+)?` (enteros y decimales, con signo opcional) |
 | `EQ` / `NEQ` | `==` / `!=` |
+| `GT` / `LT` / `GTE` / `LTE` | `>` / `<` / `>=` / `<=` (solo con sensores numéricos) |
 | `NEWLINE` | fin de línea (se omiten líneas vacías) |
 
 Las palabras reservadas **no distinguen mayúsculas**; los identificadores sí. Los comentarios van de `#` al fin de línea.
 Cualquier otro carácter genera `Error léxico: Carácter '@' no reconocido.` con línea y columna. Otros errores léxicos:
 cadena sin cerrar e identificador que inicia con dígito.
 
-El lexer es un autómata finito: desde el estado inicial, la primera letra lleva al estado *identificador*, un dígito al estado
-*número*, una comilla al estado *cadena*, `=`/`!` al estado de operador; cada estado consume mientras el carácter pertenezca a su clase.
+El lexer es un autómata finito: desde el estado inicial, la primera letra lleva al estado *identificador*, un dígito (o `-` seguido de dígito) al estado
+*número*, una comilla al estado *cadena*, `=`/`!`/`<`/`>` al estado de operador; cada estado consume mientras el carácter pertenezca a su clase.
 
 ## 5. Diseño del AST
 
-Nodos (`ast_nodes.py`): `Program`, `ControlCmd(op, device)`, `ListCmd`, `NotifyCmd(message)`, `EmailCmd(to, message)`,
-`Condition(device, operator, state)`, `IfStmt(condition, action)`. Ejemplo para `SI led1 == ENCENDIDO ENTONCES APAGAR led1`:
+Nodos (`ast_nodes.py`): `Program`, `ControlCmd(op, device)`, `SetValueCmd(device, value)`, `ListCmd`, `NotifyCmd(message)`,
+`EmailCmd(to, message)`, `Condition(device, operator, value, vtype)`, `IfStmt(condition, action)`.
+Ejemplo para `SI temperatura > 30 ENTONCES ENCENDER ventilador1`:
 
 ```
 SI
 ├── CONDICIÓN
-│   └── ==
-│       ├── led1
-│       └── ENCENDIDO
+│   └── >
+│       ├── temperatura
+│       └── 30
 └── ACCIÓN
-    └── APAGAR
-        └── led1
+    └── ENCENDER
+        └── ventilador1
 ```
 Cada nodo conserva su número de línea para reportar errores semánticos.
 
@@ -102,26 +106,33 @@ Se construye en cada petición desde la base de datos (estado actual real). Cada
 
 | Identificador | Tipo | Estado inicial | Operaciones permitidas |
 |---|---|---|---|
-| led1 | LED | APAGADO | ENCENDER, APAGAR, CONSULTAR |
-| led2 | LED | ENCENDIDO | ENCENDER, APAGAR, CONSULTAR |
-| alarma1 | ALARMA | ACTIVADA | ACTIVAR, DESACTIVAR, CONSULTAR |
+| luz_sala | LUZ | APAGADO | ENCENDER, APAGAR, CONSULTAR |
+| luz_cocina | LUZ | ENCENDIDO | ENCENDER, APAGAR, CONSULTAR |
 | ventilador1 | VENTILADOR | APAGADO | ENCENDER, APAGAR, CONSULTAR |
+| puerta_principal | PUERTA | CERRADA | ABRIR, CERRAR, CONSULTAR |
+| alarma1 | ALARMA | ACTIVADA | ACTIVAR, DESACTIVAR, CONSULTAR |
+| temperatura | SENSOR_TEMPERATURA | 24 (°C) | AJUSTAR, CONSULTAR |
+
+Los estados válidos de cada tipo viven en `catalog.py`. El **sensor** es numérico (rango −20 a 60 °C): no se enciende ni se abre;
+su lectura se simula con `AJUSTAR temperatura A 32` y puede compararse con `==`, `!=`, `>`, `<`, `>=`, `<=`.
 
 ## 7. Validaciones semánticas
 
 Acciones semánticas (`SemanticAnalyzer`):
 
 - `verificarDispositivo(id)`: el identificador existe. Error: *El dispositivo 'dispositivo99' no existe…*
-- `verificarOperacion(op, dispositivo)`: la operación es válida para el tipo. Error: *Operación incompatible: 'alarma1' es de tipo ALARMA y no admite ENCENDER…*
-- `verificarTipos(id, estado)` (condicionales): el estado comparado pertenece al tipo del dispositivo. `led1 == ACTIVADA` → *Error de tipos*.
+- `verificarOperacion(op, dispositivo)`: la operación es válida para el tipo. Error: *Operación incompatible: 'puerta_principal' es de tipo PUERTA y no admite ENCENDER…*
+- `verificarTipos(id, operador, valor)` (condicionales): comprobación de tipos. Un dispositivo de estados solo se compara con un estado de **su** tipo y con `==`/`!=`
+  (`luz_sala == ABIERTA` y `luz_sala > 3` → *Error de tipos*); un sensor numérico solo se compara con un número (`temperatura == ENCENDIDO` → *Error de tipos*).
+- `verificarRango(id, valor)` (`AJUSTAR`): el valor está dentro del rango del sensor. `AJUSTAR temperatura A 99` → *Valor fuera de rango*.
 - `validarCorreo(dest)`: el destinatario cumple la estructura `usuario@dominio.ext`.
 - `validarMensaje`: notificaciones y correos no pueden ir vacíos.
 - `construirInstruccion(...)`: produce la representación interna:
 
 ```json
-{ "tipo": "CONTROL_DISPOSITIVO", "operacion": "ENCENDER", "dispositivo": "led1" }
+{ "tipo": "CONTROL_DISPOSITIVO", "operacion": "ENCENDER", "dispositivo": "luz_sala" }
 ```
-Tipos: `CONTROL_DISPOSITIVO`, `CONSULTA_ESTADO`, `LISTAR_DISPOSITIVOS`, `NOTIFICACION`, `ENVIO_CORREO`, `CONDICIONAL`.
+Tipos: `CONTROL_DISPOSITIVO`, `AJUSTE_VALOR`, `CONSULTA_ESTADO`, `LISTAR_DISPOSITIVOS`, `NOTIFICACION`, `ENVIO_CORREO`, `CONDICIONAL`.
 
 **Un programa se valida completo antes de ejecutar nada**: si una línea tiene error, ninguna se ejecuta y se reportan todos los errores.
 La pestaña *Semántico* de la interfaz muestra la traza de acciones semánticas.
@@ -131,8 +142,9 @@ La pestaña *Semántico* de la interfaz muestra la traza de acciones semánticas
 | Instrucción | Descripción |
 |---|---|
 | `GET_STATE t, dev` | Carga el estado de `dev` en el temporal `t` |
-| `SET_STATE dev, ON\|OFF` | Modifica el estado (ON/OFF se traduce según el tipo: LED → ENCENDIDO/APAGADO, ALARMA → ACTIVADA/DESACTIVADA) |
-| `COMPARE t, a, op, b` | `t ← (a op b)` con `op` ∈ {`==`, `!=`} |
+| `SET_STATE dev, ON\|OFF` | Modifica el estado (ON/OFF se traduce según el tipo: LUZ → ENCENDIDO/APAGADO, PUERTA → ABIERTA/CERRADA, ALARMA → ACTIVADA/DESACTIVADA) |
+| `SET_VALUE dev, n` | Fija la lectura numérica de un sensor simulado |
+| `COMPARE t, a, op, b` | `t ← (a op b)` con `op` ∈ {`==`, `!=`, `>`, `<`, `>=`, `<=`}; compara como número cuando el operador es de orden |
 | `JUMP_IF_FALSE t, L` | Salta a `L` si `t` es falso |
 | `LABEL L` | Etiqueta de destino |
 | `NOTIFY "msg"` | Registra una notificación |
@@ -141,13 +153,13 @@ La pestaña *Semántico* de la interfaz muestra la traza de acciones semánticas
 | `PRINT_STATE t, dev` | Emite el estado cargado en `t` |
 | `HALT` | Fin de la ejecución |
 
-Ejemplo: `SI led1 == ENCENDIDO ENTONCES APAGAR led1`
+Ejemplo: `SI temperatura > 30 ENTONCES ENCENDER ventilador1`
 
 ```
-GET_STATE t1 led1
-COMPARE t2 t1 == ENCENDIDO
+GET_STATE t1 temperatura
+COMPARE t2 t1 > 30
 JUMP_IF_FALSE t2 L1
-SET_STATE led1 OFF
+SET_STATE ventilador1 ON
 L1:
 HALT
 ```
@@ -161,32 +173,33 @@ Se aplican por **bloque básico** (un bloque termina en `LABEL`, `JUMP_IF_FALSE`
 *Por qué conserva el comportamiento:* `SET_STATE` se define como asignación **idempotente**; repetirla no cambia el estado ni genera efectos externos.
 
 ```
-SET_STATE led1 ON            SET_STATE led1 ON
-SET_STATE led1 ON     ──►
+SET_STATE luz_sala ON            SET_STATE luz_sala ON
+SET_STATE luz_sala ON     ──►
 ```
 
 **R2 – Eliminación de asignaciones sobrescritas.** `SET_STATE d V1 … SET_STATE d V2` elimina la primera si entre ambas el dispositivo no se observa.
 *Por qué conserva el comportamiento:* el valor transitorio `V1` jamás se lee, así que el estado final y todo lo observable son idénticos.
 
 ```
-SET_STATE led1 ON
-SET_STATE led1 OFF    ──►    SET_STATE led1 OFF
+SET_STATE luz_sala ON
+SET_STATE luz_sala OFF    ──►    SET_STATE luz_sala OFF
 ```
 
 **Condiciones de seguridad (cuándo NO se optimiza):**
 - Si entre las dos escrituras hay `GET_STATE d` o `PRINT_STATE d` (lectura intermedia).
 - Si hay `LIST_DEVICES`, `NOTIFY` o `SEND_EMAIL` entre ellas: se tratan como barrera de forma conservadora, pues el sistema podría registrar o mostrar cambios en ese momento.
 - Entre bloques (saltos y etiquetas).
+- `SET_VALUE` (lectura de un sensor) no se optimiza: solo hace olvidar lo que se sabía de ese dispositivo.
 - `SEND_EMAIL` y `NOTIFY` jamás se eliminan ni se reordenan.
 
 Cuando una instrucción se omite, la interfaz muestra la línea como *Omitida*, indicando la regla y el motivo. La equivalencia se comprueba
-con pruebas automatizadas (`test_optimizacion_conserva_resultados`): 8 programas se ejecutan con y sin optimización y se comparan
+con pruebas automatizadas (`test_optimizacion_conserva_resultados`): 12 programas se ejecutan con y sin optimización y se comparan
 estado final de dispositivos, salidas de consulta/listado, correos enviados y notificaciones.
 
 ## 10. Funcionamiento del ejecutor (máquina virtual)
 
 `VM.run(código)` resuelve las etiquetas a índices y ejecuta con un contador de programa (`pc`) y un banco de registros (temporales `t1, t2…`).
-Límite de 10 000 pasos para evitar bucles. Para `SET_STATE`: 1) identifica la operación, 2) obtiene el dispositivo de la BD,
+Límite de 10 000 pasos para evitar bucles. Para `SET_STATE` (y `SET_VALUE`, que además valida el rango del sensor): 1) identifica la operación, 2) obtiene el dispositivo de la BD,
 3) valida el estado solicitado contra el tipo, 4) actualiza el estado, 5) guarda el resultado, 6) lo devuelve a la interfaz.
 `SEND_EMAIL` delega en el servicio SMTP; si el servidor no responde, la instrucción termina con *Error de ejecución* sin romper la VM.
 La respuesta incluye la traza de instrucciones IR ejecutadas.
@@ -198,7 +211,7 @@ devices(id TEXT PK, tipo TEXT, estado TEXT)
 history(id INTEGER PK AUTOINCREMENT, ts TEXT, source TEXT, ok INTEGER, summary TEXT /* JSON */)
 notifications(id INTEGER PK AUTOINCREMENT, ts TEXT, message TEXT)
 ```
-`devices` se inicializa con los cuatro dispositivos del catálogo. El archivo vive en el volumen `dbdata` de Docker, por lo que sobrevive a reinicios.
+`devices` se inicializa con los seis dispositivos del catálogo (y se vuelve a inicializar si la base trae dispositivos de un catálogo anterior, p. ej. `LED`). El archivo vive en el volumen `dbdata` de Docker, por lo que sobrevive a reinicios.
 
 ## 12. API REST
 
@@ -218,17 +231,22 @@ Ver `README.md` (Docker Compose o ejecución local). Requisitos: Docker Desktop,
 
 | Entrada | Resultado esperado | Prueba |
 |---|---|---|
-| `ENCENDER led1` | LED encendido | `test_encender_led` |
-| `APAGAR led1` | LED apagado | `test_apagar_led` |
+| `ENCENDER luz_sala` | Luz encendida | `test_encender_luz` |
+| `APAGAR luz_sala` | Luz apagada | `test_apagar_luz` |
+| `ABRIR puerta_principal` / `CERRAR puerta_principal` | Puerta abierta / cerrada | `test_abrir_y_cerrar_puerta` |
 | `ACTIVAR alarma1` | Alarma activada | `test_activar_alarma` |
 | `DESACTIVAR alarma1` | Alarma desactivada | `test_desactivar_alarma` |
-| `CONSULTAR led1` | Estado actual | `test_consultar` |
+| `CONSULTAR luz_cocina` | Estado actual | `test_consultar` |
+| `AJUSTAR temperatura A 31.5` + `CONSULTAR temperatura` | Lectura del sensor | `test_ajustar_sensor_y_consultar` |
 | `LISTAR DISPOSITIVOS` | Lista de dispositivos | `test_listar` |
 | `ENCENDER dispositivo99` | Error semántico | `test_error_semantico_dispositivo_inexistente` |
-| `ENCENDER alarma1` | Operación incompatible | `test_error_operacion_incompatible` |
+| `ENCENDER alarma1` / `ENCENDER puerta_principal` | Operación incompatible | `test_error_operacion_incompatible`, `test_puerta_no_se_enciende` |
+| `AJUSTAR temperatura A 99` | Valor fuera de rango | `test_ajustar_fuera_de_rango` |
 | `ENCENDER` | Error sintáctico | `test_error_sintactico` |
-| `ENCENDER led1@` | Error léxico | `test_error_lexico` |
+| `ENCENDER luz_sala@` | Error léxico | `test_error_lexico` |
 | `NOTIFICAR "Prueba"` | Notificación registrada | `test_notificar` |
 | `ENVIAR CORREO A …` | Correo en SMTP de pruebas | `test_enviar_correo` (+ visible en Mailpit) |
-| `SI led1 == ENCENDIDO ENTONCES APAGAR led1` | Ejecución condicional | `test_condicional_verdadero/falso` |
+| `SI luz_sala == ENCENDIDO ENTONCES APAGAR luz_sala` | Ejecución condicional | `test_condicional_verdadero/falso` |
+| `SI temperatura > 30 ENTONCES ENCENDER ventilador1` | Condicional con sensor numérico | `test_condicional_sensor_verdadero/falso`, `test_operadores_numericos` |
+| `SI temperatura == ENCENDIDO …` / `SI luz_sala > 3 …` | Error de tipos | `test_error_tipos_*` |
 | Optimizaciones | Mismos resultados | `test_optimizacion_conserva_resultados` |
