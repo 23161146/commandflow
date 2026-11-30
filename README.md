@@ -1,6 +1,6 @@
 # CommandFlow
 
-Centro de control simulado que interpreta **instrucciones escritas** (`ENCENDER led1`, `SI led1 == ENCENDIDO ENTONCES APAGAR led1`, …)
+Centro de control de un **hogar inteligente** simulado que interpreta **instrucciones escritas** (`ENCENDER luz_sala`, `SI temperatura > 30 ENTONCES ENCENDER ventilador1`, …)
 usando un pipeline de compilador completo:
 
 `Lexer → Parser → AST → Análisis semántico → IR → Optimizador → Máquina virtual → Interfaz web`
@@ -35,18 +35,32 @@ ignora el error de correo: el resto funciona sin SMTP.
 ```bash
 cd backend && pytest -v
 ```
-57 pruebas: lexer, parser, optimizador, los 13 escenarios obligatorios de la sección 16, equivalencia de optimizaciones y API.
+87 pruebas: lexer, parser, optimizador, los escenarios obligatorios de la sección 16 (adaptados al hogar inteligente), sensores y comparaciones numéricas, equivalencia de optimizaciones y API.
 
 ## Lenguaje en una mirada
 
 ```
-ENCENDER led1            APAGAR led1             ACTIVAR alarma1        DESACTIVAR alarma1
-CONSULTAR led1           LISTAR DISPOSITIVOS     NOTIFICAR "Prueba"
-ENVIAR CORREO A "usuario@ejemplo.com" MENSAJE "Hola"
-SI led1 == ENCENDIDO ENTONCES APAGAR led1        # también soporta !=
+ENCENDER luz_sala        APAGAR luz_cocina       ABRIR puerta_principal  CERRAR puerta_principal
+ACTIVAR alarma1          DESACTIVAR alarma1      CONSULTAR temperatura   LISTAR DISPOSITIVOS
+AJUSTAR temperatura A 32                         NOTIFICAR "Llegué a casa"
+ENVIAR CORREO A "usuario@ejemplo.com" MENSAJE "Puerta principal abierta"
+SI temperatura > 30 ENTONCES ENCENDER ventilador1       # operadores: == != > < >= <=
+SI puerta_principal == ABIERTA ENTONCES ACTIVAR alarma1
 ```
 Una instrucción por línea. Las palabras reservadas no distinguen mayúsculas. `#` inicia un comentario.
-Dispositivos iniciales: `led1`, `led2` (LED), `alarma1` (ALARMA), `ventilador1` (VENTILADOR).
+Los operadores `>`, `<`, `>=`, `<=` solo aplican al sensor numérico; las luces, el ventilador, la puerta y la alarma se comparan con `==`/`!=` contra un estado de su tipo.
+
+Dispositivos iniciales:
+
+| Id | Tipo | Estado inicial | Comandos |
+|---|---|---|---|
+| `luz_sala`, `luz_cocina` | LUZ | apagada / encendida | `ENCENDER`, `APAGAR`, `CONSULTAR` |
+| `ventilador1` | VENTILADOR | apagado | `ENCENDER`, `APAGAR`, `CONSULTAR` |
+| `puerta_principal` | PUERTA | cerrada | `ABRIR`, `CERRAR`, `CONSULTAR` |
+| `alarma1` | ALARMA | activada | `ACTIVAR`, `DESACTIVAR`, `CONSULTAR` |
+| `temperatura` | SENSOR_TEMPERATURA | 24 °C | `AJUSTAR … A <número>`, `CONSULTAR` |
+
+Para agregar otro tipo de dispositivo basta con añadirlo en `backend/app/catalog.py` (y, si usa un verbo nuevo, en el lexer/parser).
 
 ## Estructura
 
@@ -62,9 +76,9 @@ docker-compose.yml
 ## Publicar el proyecto en GitHub
 
 ```bash
-./scripts/subir_proyecto.sh https://github.com/TU_USUARIO/commandflow.git   # Linux / macOS / Git Bash
-.\scripts\subir_proyecto.ps1 https://github.com/TU_USUARIO/commandflow.git  # Windows PowerShell
-./scripts/crear_kanban.sh TU_USUARIO/commandflow @TU_USUARIO                  # tablero con una tarjeta por módulo
+./scripts/subir_proyecto.sh https://github.com/23161146/commandflow.git   # Linux / macOS / Git Bash
+.\scripts\subir_proyecto.ps1 https://github.com/23161146/commandflow.git  # Windows PowerShell
+./scripts/crear_kanban.sh 23161146/commandflow @23161146                  # tablero con una tarjeta por módulo
 ```
 El script crea una rama, un commit y un Pull Request por módulo (lista editable en `scripts/modulos.txt`).
 Las fechas son las reales de ejecución. Diagramas del sistema en [`docs/DIAGRAMAS.md`](docs/DIAGRAMAS.md).

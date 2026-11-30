@@ -1,13 +1,21 @@
 """Máquina virtual: ejecuta el IR sobre los dispositivos simulados y servicios."""
-from .catalog import TYPE_CATALOG
+from .catalog import TYPE_CATALOG, fmt_number
 
 MAX_STEPS = 10_000
-STATE_PHRASE = {"ENCENDIDO": "encendido", "APAGADO": "apagado",
-                "ACTIVADA": "activada", "DESACTIVADA": "desactivada"}
+ORDER = {">": lambda a, b: a > b, "<": lambda a, b: a < b,
+         ">=": lambda a, b: a >= b, "<=": lambda a, b: a <= b}
 
 
 class VMError(Exception):
     pass
+
+
+def _is_number(x):
+    try:
+        float(x)
+        return True
+    except (TypeError, ValueError):
+        return False
 
 
 class VM:
@@ -35,18 +43,20 @@ class VM:
             try:
                 if op == "SET_STATE":
                     self._set_state(ins)
+                elif op == "SET_VALUE":
+                    self._set_value(ins)
                 elif op == "GET_STATE":
                     self.regs[a[0]] = self._device(a[1])["estado"]
                 elif op == "PRINT_STATE":
-                    self._out(ins.line, True, f"{a[1]} está {self.regs[a[0]]}.")
+                    unit = TYPE_CATALOG[self._device(a[1])["tipo"]].unit
+                    self._out(ins.line, True, f"{a[1]} está {self.regs[a[0]]}{' ' + unit if unit else ''}.")
                 elif op == "COMPARE":
-                    left, operator, right = self.regs[a[1]], a[2], a[3]
-                    self.regs[a[0]] = (left == right) if operator == "==" else (left != right)
+                    self.regs[a[0]] = self._compare(self.regs[a[1]], a[2], a[3])
                 elif op == "JUMP_IF_FALSE":
                     if not self.regs[a[0]]:
                         pc = labels[a[1]]
                 elif op == "LIST_DEVICES":
-                    lst = ", ".join(f"{d['id']} ({d['tipo']}): {d['estado']}" for d in self.store.list_devices())
+                    lst = ", ".join(self._describe(d) for d in self.store.list_devices())
                     self._out(ins.line, True, f"Dispositivos -> {lst}")
                 elif op == "NOTIFY":
                     self.store.add_notification(a[0])
@@ -60,6 +70,24 @@ class VM:
                 self._out(ins.line, False, str(e))
                 break
         return self.results
+
+    @staticmethod
+    def _describe(d):
+        unit = TYPE_CATALOG[d["tipo"]].unit
+        return f"{d['id']} ({d['tipo']}): {d['estado']}{' ' + unit if unit else ''}"
+
+    @staticmethod
+    def _compare(left, operator, right):
+        """Igualdad textual para estados; comparación numérica para sensores."""
+        if operator in ORDER or _is_number(left) and _is_number(right):
+            try:
+                l, r = float(left), float(right)
+            except ValueError:
+                raise VMError(f"No se pueden comparar '{left}' y '{right}' con {operator}.")
+            if operator in ORDER:
+                return ORDER[operator](l, r)
+            return (l == r) if operator == "==" else (l != r)
+        return (left == right) if operator == "==" else (left != right)
 
     def _device(self, ident):
         dev = self.store.get_device(ident)
@@ -75,7 +103,16 @@ class VM:
         if new is None or new not in info.states:       # 3. validar el estado solicitado
             raise VMError(f"Estado '{value}' inválido para {dev['tipo']}.")
         self.store.set_state(ident, new)                # 4. actualizar el estado
-        self._out(ins.line, True, f"{ident} {STATE_PHRASE[new]} correctamente.")   # 5-6. guardar y notificar
+        self._out(ins.line, True, f"{ident} {info.phrases.get(new, new.lower())} correctamente.")   # 5-6. guardar y notificar
+
+    def _set_value(self, ins):
+        ident, value = ins.args
+        dev = self._device(ident)
+        info = TYPE_CATALOG[dev["tipo"]]
+        if not info.numeric or not info.lo <= float(value) <= info.hi:
+            raise VMError(f"Valor '{value}' inválido para {dev['tipo']}.")
+        self.store.set_state(ident, fmt_number(value))
+        self._out(ins.line, True, f"Lectura de {ident} fijada en {fmt_number(value)} {info.unit}.")
 
     def _send_email(self, ins):
         to, body = ins.args
